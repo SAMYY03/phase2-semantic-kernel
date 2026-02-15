@@ -1,0 +1,155 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Manager Console</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 24px; max-width: 860px; }
+      .row { display:flex; gap:10px; align-items:center; margin-bottom: 10px; }
+      input { padding:10px; width: 240px; }
+      textarea { width: 100%; height: 84px; padding: 10px; resize: vertical; }
+      button { padding: 10px 14px; cursor: pointer; }
+
+      /* Chat area */
+      #chat {
+        margin-top: 16px;
+        padding: 14px;
+        border: 1px solid #ddd;
+        border-radius: 10px;
+        background: #fafafa;
+        height: 420px;
+        overflow-y: auto;
+      }
+      .bubble {
+        max-width: 78%;
+        padding: 10px 12px;
+        border-radius: 14px;
+        margin: 10px 0;
+        white-space: pre-wrap;
+        line-height: 1.35;
+        box-shadow: 0 1px 2px rgba(0,0,0,.06);
+      }
+      .user {
+        margin-left: auto;
+        background: #dbeafe; /* light blue */
+        border-bottom-right-radius: 6px;
+      }
+      .bot {
+        margin-right: auto;
+        background: #e5e7eb; /* light gray */
+        border-bottom-left-radius: 6px;
+      }
+      .meta {
+        font-size: 12px;
+        opacity: 0.7;
+        margin-bottom: 6px;
+      }
+      .bar { display:flex; gap:10px; margin-top: 10px; }
+      .muted { opacity: .8; font-size: 13px; margin-top: 6px; }
+    </style>
+  </head>
+
+  <body>
+    <h2>Manager Query</h2>
+
+    <div class="row">
+      <label><b>Session ID:</b></label>
+      <input id="session" placeholder="manager-1 (optional)" />
+      <button onclick="clearChat()">Clear</button>
+    </div>
+
+    <textarea id="q" placeholder="e.g. create task for Ahmed on Friday: prepare report"></textarea>
+
+    <div class="bar">
+      <button onclick="send()">Send</button>
+    </div>
+
+    <div class="muted">Tip: Press Ctrl+Enter to send.</div>
+
+    <h3>History</h3>
+    <div id="chat"></div>
+
+    <script>
+      const chatEl = document.getElementById("chat");
+      const qEl = document.getElementById("q");
+      const sessionEl = document.getElementById("session");
+
+      // local UI-only history (optional: persisted to localStorage)
+      let history = [];
+
+      function render() {
+        chatEl.innerHTML = "";
+        for (const msg of history) {
+          const wrap = document.createElement("div");
+
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          meta.textContent = msg.role === "user" ? "Manager" : "Assistant";
+          wrap.appendChild(meta);
+
+          const b = document.createElement("div");
+          b.className = `bubble ${msg.role === "user" ? "user" : "bot"}`;
+          b.textContent = msg.text;
+          wrap.appendChild(b);
+
+          chatEl.appendChild(wrap);
+        }
+        chatEl.scrollTop = chatEl.scrollHeight;
+      }
+
+      function addMessage(role, text) {
+        history.push({ role, text });
+        render();
+      }
+
+      function clearChat() {
+        history = [];
+        render();
+      }
+
+      async function send() {
+        const text = qEl.value.trim();
+        const session_id = sessionEl.value.trim() || null;
+
+        if (!text) {
+          addMessage("bot", "Please type a query.");
+          return;
+        }
+
+        addMessage("user", text);
+        qEl.value = "";
+
+        // show a temporary "working..." bubble
+        const workingIndex = history.length;
+        history.push({ role: "bot", text: "Working..." });
+        render();
+
+        try {
+          const res = await fetch("/api/manager/query", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, session_id })
+          });
+
+          const data = await res.json();
+          const answer = data.answer ?? JSON.stringify(data, null, 2);
+
+          // replace the "Working..." bubble
+          history[workingIndex] = { role: "bot", text: answer };
+          render();
+        } catch (e) {
+          history[workingIndex] = { role: "bot", text: "Error: " + (e?.message || e) };
+          render();
+        }
+      }
+
+      // Ctrl+Enter to send
+      qEl.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.key === "Enter") send();
+      });
+
+      // initial render
+      render();
+    </script>
+  </body>
+</html>
